@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="FluentFlyout.FlyoutWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        the window around the card: a transparent strip as tall as the tallest card, the card at its taskbar end and a
+        margin around it the shadow falls into; set as the margin of the card and its material in code (zero on the
+        window level construction); the transparent fill swallows clicks into it, the window region the rest
+    -->
+    <Grid x:Name="FlyoutWindowRoot" Background="Transparent">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.MergedDictionaries>
+                    <ResourceDictionary Source="ms-appx:///FluentFlyout/FlyoutResources.xaml" />
+                </ResourceDictionary.MergedDictionaries>
+
+                <!--
+                    the flyout surfaces of FluentSensors, calibrated there against the Windows flyouts; the dark
+                    literals sit a few levels below the tone they show (dark values render lighter)
+                -->
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <!--  card with Windows transparency off; reads as #292929  -->
+                        <SolidColorBrush x:Key="FlyoutWindowBackground" Color="#242424" />
+                        <!--  card stroke; the native window stroke (SurfaceStrokeColorDefault)  -->
+                        <SolidColorBrush x:Key="FlyoutWindowBorderBrush" Color="#66757575" />
+                        <!--  body over the acrylic; (lifts it off the footer, which shows the bare material)  -->
+                        <SolidColorBrush x:Key="FlyoutBodyBackground" Color="#09FFFFFF" />
+                        <!--  footer with Windows transparency off; reads as #222222  -->
+                        <SolidColorBrush x:Key="FlyoutFooterBackground" Color="#1C1C1C" />
+                        <!--  the 1 px line above the footer, opaque surfaces and acrylic  -->
+                        <SolidColorBrush x:Key="FlyoutFooterSeparatorBrush" Color="#4E000000" />
+                        <SolidColorBrush x:Key="FlyoutFooterSeparatorOnGlassBrush" Color="#1B000000" />
+                    </ResourceDictionary>
+
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="FlyoutWindowBackground" Color="#F2F2F2" />
+                        <SolidColorBrush x:Key="FlyoutWindowBorderBrush" Color="#66757575" />
+                        <SolidColorBrush x:Key="FlyoutBodyBackground" Color="#41FFFFFF" />
+                        <SolidColorBrush x:Key="FlyoutFooterBackground" Color="#EEEEEE" />
+                        <SolidColorBrush x:Key="FlyoutFooterSeparatorBrush" Color="#13000000" />
+                        <SolidColorBrush x:Key="FlyoutFooterSeparatorOnGlassBrush" Color="#0F000000" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
+
+        <!--  the shadow: a bitmap over the whole window, computed in RenderCardShadow  -->
+        <!--  (in a canvas, so the layout never clips it while a height change stretches it past the window)  -->
+        <Canvas IsHitTestVisible="False">
+            <Image
+                x:Name="FlyoutShadowImage"
+                IsHitTestVisible="False"
+                Stretch="Fill"
+                Visibility="Collapsed" />
+        </Canvas>
+
+        <!--  the material: the backdrop link visual hangs here, behind the card, sized and clipped to it in code  -->
+        <Grid x:Name="FlyoutBackdropHost" IsHitTestVisible="False" />
+
+        <Border
+            x:Name="FlyoutRootBorder"
+            Background="{ThemeResource FlyoutWindowBackground}"
+            BorderBrush="{ThemeResource FlyoutWindowBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+
+            <Grid x:Name="RootGrid" Background="Transparent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!--
+                    acrylic grain: the material paints noise last, the backdrop controller does not; below every fill,
+                    so it grains the material and not the text; a canvas, since the rectangle is sized in physical
+                    pixels and scaled down from code
+                -->
+                <Canvas
+                    x:Name="FlyoutNoiseHost"
+                    Grid.RowSpan="2"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                    <Rectangle x:Name="FlyoutNoiseOverlay" />
+                </Canvas>
+
+                <!--  body: one layer per page, the root page first; (built in code, see CreateLayer)  -->
+                <Grid
+                    x:Name="BodySurface"
+                    Grid.Row="0"
+                    Background="{ThemeResource FlyoutBodyBackground}"
+                    CornerRadius="7,7,0,0">
+                    <Grid x:Name="PageHost" />
+                </Grid>
+
+                <!--  footer; (collapsed for a flyout without one)  -->
+                <Border
+                    x:Name="FooterBorder"
+                    Grid.Row="1"
+                    Background="{ThemeResource FlyoutFooterBackground}"
+                    BorderBrush="{ThemeResource FlyoutFooterSeparatorBrush}"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,7,7"
+                    Visibility="Collapsed">
+                    <ContentPresenter x:Name="FooterPresenter" />
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
