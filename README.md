@@ -32,9 +32,18 @@ flyout.Navigate(details);
 `FlyoutWindow.HideAll` closes every flyout of the app, `LastDismissedTicks` tells a tray click that closed the flyout
 from one that should open it, and `BackButtonName` takes the localized name of the back button.
 
+Without an anchor the card opens above the tray end of the bottom taskbar. An app that opens it elsewhere, sizes the
+card itself or picks the material sets:
+
+- `AnchorProvider` and `Alignment`: the taskbar, its edge and the element to open at, lined up left, centered or right
+- `CardHeightRequest` and `CardHeightRange`: the card height in pixels instead of the measured content, with
+  `AnimateHeight` to grow it frame by frame inside the still window, and `PlacementChanged` to follow the height cap
+- `Material`, `TintColor`, `TintOpacity`, `LuminosityOpacity`: system acrylic, custom acrylic, Mica or solid
+- `SlideDistanceScale`, `KeepOpenOnDeactivation`, `FollowsTransparency`, and the `Opening` and `Closing` events
+
 ## Requirements
 
-- .NET 10, Windows App SDK 2.2 or newer, x64; the app may use newer packages than the library names
+- .NET 10, Windows App SDK 2.2 or newer, x86, x64 or ARM64; the app may use newer packages than the library names
 - an unpackaged app works; its icon is looked up at `Assets/Icon/Icon.ico` unless `IconPath` says otherwise
 
 ## License
