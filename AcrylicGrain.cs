@@ -14,7 +14,7 @@ namespace FluentFlyout
     // the acrylic recipe ends with a 2 percent noise layer (sc_noiseOpacity) that the backdrop controller does
     // not draw; painted here by hand, one random grayscale bitmap under every surface fill:
     // https://github.com/microsoft/microsoft-ui-xaml/blob/6aed8d97fdecfe9b19d70c36bd1dacd9c6add7c1/dev/Materials/Acrylic/AcrylicBrush.h
-    public sealed class AcrylicGrain
+    internal sealed class AcrylicGrain
     {
         // === fields ===
 

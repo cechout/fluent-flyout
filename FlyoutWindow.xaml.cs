@@ -26,11 +26,12 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace FluentFlyout
 {
-    // a flyout at the tray:
-    // a card with a body and an optional footer, at the notification area end of the primary taskbar; the
-    // construction is the taskbar flyout of FluentSensors:
+    // a flyout at the taskbar:
+    // a card with a body and an optional footer, lined up with an anchor on the taskbar (by default the notification
+    // area end of the primary taskbar); the construction is the taskbar flyout of FluentSensors:
     // 1. no titlebar stripe, WM_NCCALCSIZE returning 0
-    // 2. a height that follows the body, capped against the work area, the body scrolls past it
+    // 2. a height that follows the body (or the height the app asks for), capped against the work area, the body
+    //    scrolls past it
     // 3. z-order directly beneath Shell_TrayWnd, so it slides out from under the taskbar
     // 4. a composition slide of the card inside the still window plus an opacity fade of the content
     // 5. a transparent window around the card: the acrylic rides a backdrop link clipped to the card, the shadow
@@ -188,7 +189,6 @@ namespace FluentFlyout
         // --- placement ---
         // in dip
         public const int FlyoutMarginDip = 12; // to the taskbar and to the screen edges
-        private const int MinCardHeightDip = 120; // the floor of the height cap on a tiny work area
 
         // the window is the card plus a transparent margin the shadow falls into, on every side; larger below the
         // card when no taskbar is there to cut the shadow, so it fades out in full
@@ -229,6 +229,9 @@ namespace FluentFlyout
         private bool _isHeightAnimating;
         private readonly Stopwatch _heightClock = new();
 
+        // the step of a height change the app drives (see AnimateHeight); null while the card interpolates on its own
+        private Action<double>? _heightFrame;
+
         // slide toward the taskbar edge, a unit vector in screen axes; set per placement
         private Vector3 _slideDirection = new(0, 1, 0);
 
@@ -241,9 +244,15 @@ namespace FluentFlyout
         private static readonly List<FlyoutWindow> _flyouts = new();
         private static DispatcherQueueTimer? _dismissTimer;
 
-        // system backdrop; null while Windows transparency is off
+        // system backdrop; one of the two at a time, both null while Windows transparency is off or on Solid
         private DesktopAcrylicController? _acrylicController;
+        private MicaController? _micaController;
         private SystemBackdropConfiguration? _configurationSource;
+
+        private FlyoutMaterial _material = FlyoutMaterial.SystemAcrylic;
+        private Windows.UI.Color _tintColor = Windows.UI.Color.FromArgb(255, 0x19, 0x19, 0x19);
+        private float _tintOpacity = 0.4f;
+        private float _luminosityOpacity = 0.2f;
 
         // the backdrop link the card material rides on, one per window (the flyouts are never closed); closing it off
         // the UI thread kills the process, so a retired one is closed here and parked in _retiredBackdropLinks, out
@@ -274,6 +283,101 @@ namespace FluentFlyout
 
         // raised on the ui thread when the flyout opens and once it has hidden
         public event Action<bool>? OpenChanged;
+
+        // raised once the flyout is placed, before the card slides in
+        public event Action? Opening;
+
+        // raised when the close starts, before the card slides out
+        public event Action? Closing;
+
+        // raised once a placement is computed, before the card takes its height in it; MaxCardHeightPx and Scale
+        // hold the new values
+        public event Action? PlacementChanged;
+
+        // what the flyout opens at; null, or a null result, opens it at the notification area end of the primary
+        // taskbar
+        public Func<FlyoutAnchor?>? AnchorProvider { get; set; }
+
+        // where the card lines up with the anchor target along the taskbar
+        public FlyoutAlignment Alignment { get; set; } = FlyoutAlignment.Right;
+
+        // the whole card height in px at the given scale, instead of the measured body and footer; the root page
+        // then fills the card body and does not scroll (for a body whose rows stretch and that scrolls itself)
+        public Func<double, int>? CardHeightRequest
+        {
+            get => _cardHeightRequest;
+            set
+            {
+                _cardHeightRequest = value;
+                ApplyRootFill(_layers[0]);
+            }
+        }
+        private Func<double, int>? _cardHeightRequest;
+
+        // the shortest and the tallest card in px at the given scale the request asks for until the next placement
+        // (a drawer closed and open); beside a vertical taskbar the shortest card is the one lined up with the anchor,
+        // and the card leaves room for the tallest on the side it grows to; null takes the height cap for both
+        public Func<double, (int Shortest, int Tallest)>? CardHeightRange { get; set; }
+
+        // the floor of the height cap on a tiny work area, in dip
+        public double MinCardHeightDip { get; set; } = 120;
+
+        // the open slide distance relative to SlideDistanceDip
+        public double SlideDistanceScale { get; set; } = 1.0;
+
+        // asked when the window loses the focus; true keeps the flyout open (a click on what toggles it, which closes
+        // it itself)
+        public Func<bool>? KeepOpenOnDeactivation { get; set; }
+
+        // whether the flyout applies a Windows transparency change itself; an app that rebuilds its windows on it
+        // turns this off and calls RefreshBackdrop
+        public bool FollowsTransparency { get; set; } = true;
+
+        // the height cap of the card in px and the scale, of the last placement
+        public int MaxCardHeightPx => _placement.MaxCardHeight;
+        public double Scale => _placement.Scale;
+
+        // the material behind the card; the tint values color Custom Acrylic and Solid
+        public FlyoutMaterial Material
+        {
+            get => _material;
+            set
+            {
+                if (_material == value) return;
+                _material = value;
+                SetBackdrop();
+            }
+        }
+
+        public Windows.UI.Color TintColor
+        {
+            get => _tintColor;
+            set
+            {
+                _tintColor = value;
+                RefreshMaterial();
+            }
+        }
+
+        public float TintOpacity
+        {
+            get => _tintOpacity;
+            set
+            {
+                _tintOpacity = value;
+                UpdateAcrylicProperties();
+            }
+        }
+
+        public float LuminosityOpacity
+        {
+            get => _luminosityOpacity;
+            set
+            {
+                _luminosityOpacity = value;
+                UpdateAcrylicProperties();
+            }
+        }
 
         // when the last flyout hid because the focus went elsewhere; a tray click right after it is the click that
         // took the focus, and must not open the flyout again
@@ -398,9 +502,9 @@ namespace FluentFlyout
         {
             if (IsOpen) return;
 
-            if (!_isContentLoaded)
+            if (!_isContentLoaded && CardHeightRequest == null)
             {
-                // off screen until RootGrid_Loaded can measure the body
+                // off screen until RootGrid_Loaded can measure the body; a card of the requested height opens at once
                 _isOpenPending = true;
                 _appWindow.MoveAndResize(new RectInt32(-32000, -32000, 400, 400));
                 _appWindow.Show();
@@ -415,6 +519,7 @@ namespace FluentFlyout
         {
             if (_isHiding || !_appWindow.IsVisible) return;
             _isHiding = true;
+            Closing?.Invoke();
 
             SlideOut(() =>
             {
@@ -423,6 +528,64 @@ namespace FluentFlyout
                 ReturnToRoot();
                 OpenChanged?.Invoke(false);
             });
+        }
+
+        // hides at once, without the slide (a Windows theme or transparency change the app rebuilds its windows on)
+        public void HideImmediately()
+        {
+            if (!_appWindow.IsVisible) return;
+
+            CancelSlideOut();
+            _appWindow.Hide();
+            ReturnToRoot();
+            OpenChanged?.Invoke(false);
+        }
+
+        // places the window anew for a changed anchor, alignment or card height range; an open card stays where it
+        // is on screen as long as its strip does not move
+        public void UpdatePlacement()
+        {
+            if (!_isPlaced && !_isContentLoaded && CardHeightRequest == null) return;
+
+            var placement = ComputePlacement();
+            _slideDirection = SlideDirectionOf(placement.Edge);
+            ApplyPlacement(placement);
+        }
+
+        // the card at the height the app asks for now, see CardHeightRequest
+        public void UpdateHeight() => UpdateCardHeight(animate: false);
+
+        // the card from its height now to the one CardHeightRequest asks for on every frame, ease-out cubic over
+        // PageTransitionMs; step gets the eased progress of each frame before the card takes its height, the last
+        // one 1 (a drawer the app opens in step with the card); a second call turns around from where the card is;
+        // the window level construction jumps, one step at 1
+        public void AnimateHeight(Action<double> step)
+        {
+            if (!_isPlaced || !_isCardWindow || !_appWindow.IsVisible)
+            {
+                StopCardHeightAnimation();
+                step(1.0);
+                UpdateCardHeight(animate: false);
+                return;
+            }
+
+            _heightFrame = step;
+            _heightClock.Restart();
+            if (_isHeightAnimating) return;
+
+            _isHeightAnimating = true;
+            SetCardWindowRegion(null);
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnCardHeightFrame;
+        }
+
+        // applies the Windows transparency state again, see FollowsTransparency
+        public void RefreshBackdrop() => SetBackdrop();
+
+        // paints the tint again for a changed accent color
+        public void RefreshMaterial()
+        {
+            UpdateAcrylicProperties();
+            UpdateSolidBackground();
         }
 
         public void Toggle()
@@ -436,15 +599,16 @@ namespace FluentFlyout
             foreach (var flyout in _flyouts) flyout.HideFlyout();
         }
 
-        // the card at its start before the window moves into place, so no frame shows it at its end; a reopen
-        // during the close turns around where the card is instead
+        // placed while still hidden, then the card at its start before the window shows, so the first frame never
+        // shows it at the final place; a reopen during the close turns around where the card is instead
         private void OpenAtAnchor()
         {
             var placement = ComputePlacement();
             _slideDirection = SlideDirectionOf(placement.Edge);
-
-            PrepareSlideIn();
             ApplyPlacement(placement);
+
+            Opening?.Invoke();
+            PrepareSlideIn();
 
             _appWindow.Show();
             EnsureBehindTaskbarZOrder();
@@ -480,9 +644,11 @@ namespace FluentFlyout
             SetForegroundWindow(_hwnd);
         }
 
+        // behind the taskbar of the anchor, which may be a secondary one
         private void EnsureBehindTaskbarZOrder()
         {
-            var taskbarHwnd = FindWindow("Shell_TrayWnd", null);
+            var taskbarHwnd = _placement.TaskbarHwnd;
+            if (taskbarHwnd == IntPtr.Zero) taskbarHwnd = FindWindow("Shell_TrayWnd", null);
             if (taskbarHwnd != IntPtr.Zero)
             {
                 SetWindowPos(_hwnd, taskbarHwnd, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
@@ -499,6 +665,7 @@ namespace FluentFlyout
             public required FlyoutPage? Page { get; init; }
             public required Grid Root { get; init; }
             public required ContentPresenter Presenter { get; init; }
+            public required ScrollViewer Scroller { get; init; }
             public FlyoutPageHeader? Header { get; init; }
 
             // what had the focus when the next page opened over this one, focused again on the way back
@@ -588,18 +755,33 @@ namespace FluentFlyout
             // the page slides and fades on its own visual
             ElementCompositionPreview.SetIsTranslationEnabled(root, true);
 
-            var layer = new PageLayer { Page = page, Root = root, Presenter = presenter, Header = header };
+            var layer = new PageLayer { Page = page, Root = root, Presenter = presenter, Scroller = scroller, Header = header };
 
             // the content grew or shrank while shown (a section showed up, a label took a second line); the card
-            // follows
+            // follows, unless the app sets its height
             presenter.SizeChanged += (s, e) =>
             {
                 if (layer != _layers[^1] || !IsOpen || !_isPlaced || e.PreviousSize.Height == e.NewSize.Height) return;
+                if (IsRequestedHeight(layer)) return;
                 UpdateCardHeight(animate: _isHeightAnimating);
             };
 
             return layer;
         }
+
+        // the root page of a card whose height the app sets fills the body: a scroll viewer with scrolling off
+        // measures its content at the viewport height, so the content stretches over it
+        private void ApplyRootFill(PageLayer layer)
+        {
+            bool fill = CardHeightRequest != null;
+            layer.Root.VerticalAlignment = fill ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+            layer.Root.Height = double.NaN;
+            layer.Presenter.VerticalAlignment = fill ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+            layer.Scroller.VerticalScrollMode = fill ? ScrollMode.Disabled : ScrollMode.Enabled;
+            layer.Scroller.VerticalScrollBarVisibility = fill ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        }
+
+        private bool IsRequestedHeight(PageLayer layer) => CardHeightRequest != null && layer == _layers[0];
 
         // the new page slides in and the old one fades, while the card moves to the height of the new one; without a
         // shown card, or on the window level construction, the change is immediate
@@ -835,6 +1017,7 @@ namespace FluentFlyout
         // Windows transparency switched; the material comes and goes with it (raised off the ui thread)
         private void OnTransparencyChanged(UISettings sender, object args)
         {
+            if (!FollowsTransparency) return;
             this.DispatcherQueue.TryEnqueue(SetBackdrop);
         }
 
@@ -919,7 +1102,7 @@ namespace FluentFlyout
             {
                 var visual = ElementCompositionPreview.GetElementVisual(FlyoutWindowRoot);
                 visual.StopAnimation("Translation");
-                visual.Properties.InsertVector3("Translation", _slideDirection * SlideDistanceDip);
+                visual.Properties.InsertVector3("Translation", _slideDirection * OpenSlideDistanceDip);
             }
         }
 
@@ -936,7 +1119,7 @@ namespace FluentFlyout
 
             if (_isCardWindow)
             {
-                PlayCardSlide(_isSlideTurningAround ? null : _slideDirection * SlideDistanceDip, Vector3.Zero, EnterAnimationDurationMs, easing);
+                PlayCardSlide(_isSlideTurningAround ? null : _slideDirection * OpenSlideDistanceDip, Vector3.Zero, EnterAnimationDurationMs, easing);
             }
         }
 
@@ -965,6 +1148,8 @@ namespace FluentFlyout
                 onCompleted();
             });
         }
+
+        private float OpenSlideDistanceDip => (float)(SlideDistanceDip * SlideDistanceScale);
 
         // drops a close in flight, so its completion no longer hides the window (a reopen during the close)
         private void CancelSlideOut()
@@ -1016,83 +1201,196 @@ namespace FluentFlyout
 
         // === placement ===
 
-        private enum TaskbarEdge { Bottom, Top, Left, Right }
+        // the strip of screen the card can take, in px: the window is this strip grown by the shadow margins; the
+        // card sits on its fixed edge at AnchorPx (strip local) and grows away from it, down or up, by at most
+        // MaxCardHeight; set per placement
+        private readonly record struct Placement(
+            RectInt32 Strip, FlyoutEdge Edge, double Scale, IntPtr TaskbarHwnd,
+            int AnchorPx, bool GrowsDown, int MaxCardHeight, int TallestCardHeight);
 
-        // the card at its tallest on screen in px, the taskbar edge it slides from and the scale it was computed at
-        private readonly record struct Placement(RectInt32 MaxCard, TaskbarEdge Edge, double Scale);
-
-        // the card sits in the corner of the work area at the end of the primary taskbar; at its tallest it reaches
-        // the far side of the work area, and it grows away from the taskbar
+        // the card next to its anchor, on the desktop side of the taskbar edge (the taskbar flyout of FluentSensors):
+        // - along the taskbar per Alignment, FlyoutMarginDip off the taskbar, clamped to the work area
+        // - capped at the work area less the margin at both ends, floored at MinCardHeightDip
+        // - beside a vertical taskbar the card grows away from the anchored end, or to the other side when the tallest
+        //   card would leave the work area there
+        // the strip spans the whole height the card can take under the cap, so a new card height while open only
+        // moves XAML margins (a window resized while shown draws each new frame at the old content position for a
+        // moment, which reads as a jitter)
         private Placement ComputePlacement()
         {
-            var display = DisplayArea.Primary;
-            var work = display.WorkArea;
-            var edge = TaskbarEdgeOf(work, display.OuterBounds);
-            double scale = ScaleAt(work);
+            var anchor = AnchorProvider?.Invoke() ?? DefaultAnchor();
+            var bar = anchor.Taskbar;
+            var edge = anchor.Edge;
+            var target = anchor.Target;
+            double scale = anchor.Scale;
+            var work = DisplayArea.GetFromRect(bar, DisplayAreaFallback.Primary).WorkArea;
 
             int margin = Px(FlyoutMarginDip, scale);
             int width = Px(_widthDip, scale);
-            int maxHeight = Math.Max(Px(MinCardHeightDip, scale), work.Height - (2 * margin));
 
-            // inside the work area; the start edges win when the card does not fit
-            int x = edge == TaskbarEdge.Left ? work.X + margin : work.X + work.Width - margin - width;
-            x = Math.Max(work.X + margin, x);
-            int y = work.Y + margin;
+            int available = edge switch
+            {
+                FlyoutEdge.Top => (work.Y + work.Height - margin) - (bar.Y + bar.Height + margin),
+                FlyoutEdge.Left or FlyoutEdge.Right => work.Height - (2 * margin),
+                _ => (bar.Y - margin) - (work.Y + margin)
+            };
+            int maxHeight = Math.Max(Px(MinCardHeightDip, scale), available);
 
-            return new Placement(new RectInt32(x, y, width, maxHeight), edge, scale);
+            // the card at its shortest, the one anchored, and at its tallest; without a range the cap for both
+            int tallest = maxHeight;
+            int current = maxHeight;
+            if (CardHeightRange?.Invoke(scale) is var (shortestPx, tallestPx))
+            {
+                tallest = Math.Min(maxHeight, tallestPx);
+                current = Math.Min(tallest, shortestPx);
+            }
+
+            int x;
+            int cardTop; // of the tallest card
+            int stripTop;
+            bool growsDown;
+
+            if (edge is FlyoutEdge.Left or FlyoutEdge.Right)
+            {
+                x = edge == FlyoutEdge.Left ? bar.X + bar.Width + margin : bar.X - margin - width;
+
+                // the current card is anchored, the tallest extends from it toward the side it grows into
+                int closedTop = Alignment switch
+                {
+                    FlyoutAlignment.Left => target.Y,
+                    FlyoutAlignment.Right => target.Y + target.Height - current,
+                    _ => (target.Y + (target.Y + target.Height)) / 2 - (current / 2)
+                };
+
+                // inside the work area; the top edge wins when both do not fit
+                int topLimit = work.Y + margin;
+                int bottomLimit = work.Y + work.Height - margin;
+                closedTop = Math.Max(topLimit, Math.Min(closedTop, bottomLimit - current));
+
+                // away from the anchored target end (up from the bottom one, down otherwise), and to the other side
+                // when the tallest card would leave the work area there
+                int growUpTop = closedTop + current - tallest;
+                bool fitsUp = growUpTop >= topLimit;
+                bool fitsDown = closedTop + tallest <= bottomLimit;
+                bool growsUp = Alignment == FlyoutAlignment.Right ? fitsUp || !fitsDown : !fitsDown && fitsUp;
+
+                growsDown = !growsUp;
+                cardTop = growsUp ? growUpTop : closedTop;
+                cardTop = Math.Max(topLimit, Math.Min(cardTop, bottomLimit - tallest));
+                stripTop = work.Y + margin;
+            }
+            else
+            {
+                // Left and Right line up with the matching target edge, Center lines up the centers
+                x = Alignment switch
+                {
+                    FlyoutAlignment.Left => target.X,
+                    FlyoutAlignment.Right => target.X + target.Width - width,
+                    _ => (target.X + (target.X + target.Width)) / 2 - (width / 2)
+                };
+
+                // inside the work area; the left edge wins when both do not fit, the cap already keeps the far edge
+                int rightLimit = work.X + work.Width - width - margin;
+                int leftLimit = work.X + margin;
+                x = Math.Max(leftLimit, Math.Min(x, rightLimit));
+
+                growsDown = edge == FlyoutEdge.Top;
+                cardTop = growsDown ? bar.Y + bar.Height + margin : bar.Y - margin - tallest;
+                stripTop = growsDown ? bar.Y + bar.Height + margin : bar.Y - margin - maxHeight;
+            }
+
+            stripTop = Math.Min(stripTop, cardTop);
+            int stripBottom = Math.Max(stripTop + maxHeight, cardTop + tallest);
+            int anchorPx = (growsDown ? cardTop : cardTop + tallest) - stripTop;
+            int room = growsDown ? stripBottom - stripTop - anchorPx : anchorPx;
+
+            return new Placement(
+                new RectInt32(x, stripTop, width, stripBottom - stripTop), edge, scale, anchor.TaskbarHwnd,
+                anchorPx, growsDown, Math.Min(maxHeight, room), tallest);
         }
 
-        // the window around the card: on the card construction the strip the tallest card fills, grown by the shadow
-        // margin, the larger one below unless the taskbar sits there and cuts the shadow at its edge; the window level
-        // construction is the card itself
+        // the notification area end of the primary taskbar; the taskbar is the side the work area is inset from (an
+        // auto hidden one insets nothing and counts as the bottom, a bar of no depth)
+        private static FlyoutAnchor DefaultAnchor()
+        {
+            var display = DisplayArea.Primary;
+            var work = display.WorkArea;
+            var outer = display.OuterBounds;
+            var edge = TaskbarEdgeOf(work, outer);
+            int workRight = work.X + work.Width;
+            int workBottom = work.Y + work.Height;
+
+            var bar = edge switch
+            {
+                FlyoutEdge.Top => new RectInt32(outer.X, outer.Y, outer.Width, work.Y - outer.Y),
+                FlyoutEdge.Left => new RectInt32(outer.X, outer.Y, work.X - outer.X, outer.Height),
+                FlyoutEdge.Right => new RectInt32(workRight, outer.Y, outer.X + outer.Width - workRight, outer.Height),
+                _ => new RectInt32(outer.X, workBottom, outer.Width, outer.Y + outer.Height - workBottom)
+            };
+
+            // the far end of the taskbar, where the notification area is
+            var target = edge is FlyoutEdge.Left or FlyoutEdge.Right
+                ? new RectInt32(bar.X, workBottom, bar.Width, 0)
+                : new RectInt32(workRight, bar.Y, 0, bar.Height);
+
+            return new FlyoutAnchor(FindWindow("Shell_TrayWnd", null), bar, edge, target, ScaleAt(work));
+        }
+
+        // the window around the card: on the card construction the strip, grown by the shadow margin, the larger one
+        // below unless the taskbar sits there and cuts the shadow at its edge; the window level construction is the
+        // card itself
         private void ApplyPlacement(Placement placement)
         {
             double scale = placement.Scale;
-            var max = placement.MaxCard;
+            var strip = placement.Strip;
 
             _placement = placement;
             _isCardWindow = UsesCardWindow;
             _cardShadowTopPx = _isCardWindow ? Px(FlyoutShadowMarginDip, scale) : 0;
             _cardShadowBottomPx = !_isCardWindow ? 0 : Px(
-                placement.Edge == TaskbarEdge.Bottom ? FlyoutShadowMarginDip : FlyoutShadowFalloffMarginDip, scale);
+                placement.Edge == FlyoutEdge.Bottom ? FlyoutShadowMarginDip : FlyoutShadowFalloffMarginDip, scale);
             _shadowScale = scale;
             _isPlaced = true;
+
+            PlacementChanged?.Invoke();
 
             if (_isCardWindow)
             {
                 int sidePx = _cardShadowTopPx;
                 MoveWindow(new RectInt32(
-                    max.X - sidePx,
-                    max.Y - _cardShadowTopPx,
-                    max.Width + (2 * sidePx),
-                    max.Height + _cardShadowTopPx + _cardShadowBottomPx));
+                    strip.X - sidePx,
+                    strip.Y - _cardShadowTopPx,
+                    strip.Width + (2 * sidePx),
+                    strip.Height + _cardShadowTopPx + _cardShadowBottomPx));
             }
 
             UpdateShadowPolicy();
+            if (_isHeightAnimating) StopCardHeightAnimation();
             UpdateCardHeight(animate: false);
         }
 
-        // the card at the given height inside the still window, on its taskbar end; the window level construction
+        // the card at the given height inside the still window, on its fixed edge; the window level construction
         // moves the window instead
         private void SetCardHeight(int heightPx)
         {
             _cardHeightPx = heightPx;
             double scale = _placement.Scale;
-            var max = _placement.MaxCard;
-            int cardY = _placement.Edge == TaskbarEdge.Top ? 0 : max.Height - heightPx;
+            var strip = _placement.Strip;
+            int cardY = _placement.GrowsDown ? _placement.AnchorPx : _placement.AnchorPx - heightPx;
 
             if (!_isCardWindow)
             {
-                MoveWindow(new RectInt32(max.X, max.Y + cardY, max.Width, heightPx));
+                MoveWindow(new RectInt32(strip.X, strip.Y + cardY, strip.Width, heightPx));
                 FlyoutRootBorder.Margin = new Thickness(0);
                 FlyoutBackdropHost.Margin = new Thickness(0);
-                _shadowCardRectPx = new RectInt32(0, 0, max.Width, heightPx);
+                _shadowCardRectPx = new RectInt32(0, 0, strip.Width, heightPx);
+                AnchorGrain(_shadowCardRectPx);
                 RenderCardShadow();
                 return;
             }
 
             // the same pixels as XAML margin, so the card lands on exactly this rect
-            var card = new RectInt32(_cardShadowTopPx, _cardShadowTopPx + cardY, max.Width, heightPx);
+            var card = new RectInt32(_cardShadowTopPx, _cardShadowTopPx + cardY, strip.Width, heightPx);
             var cardMargin = new Thickness(
                 card.X / scale,
                 card.Y / scale,
@@ -1101,6 +1399,7 @@ namespace FluentFlyout
             FlyoutRootBorder.Margin = cardMargin;
             FlyoutBackdropHost.Margin = cardMargin;
             _shadowCardRectPx = card;
+            AnchorGrain(card);
 
             if (_isHeightAnimating)
             {
@@ -1115,26 +1414,35 @@ namespace FluentFlyout
             SetCardWindowRegion(card);
         }
 
-        // the card height the shown page asks for, capped at the tallest card; the page is held at the body height
-        // of that card, so its layout stays put while the card moves to it
+        // the card height the shown page asks for, capped at the tallest card; a measured page is held at the body
+        // height of that card, so its layout stays put while the card moves to it
         private void UpdateCardHeight(bool animate)
         {
             if (!_isPlaced) return;
 
-            double scale = _placement.Scale;
-            int strokePx = (int)CardStrokePx(scale);
             var layer = _layers[^1];
+            int heightPx;
 
-            // rounded up and with the stroke in whole pixels, as layout rounding draws it, so the body never falls a
-            // pixel short and scrolls
-            double naturalDip = MeasureLayerHeightDip(layer);
-            double footerDip = MeasureFooterHeightDip();
-            int heightPx = (int)Math.Ceiling((naturalDip + footerDip) * scale) + (2 * strokePx);
-            heightPx = Math.Min(heightPx, _placement.MaxCard.Height);
+            if (IsRequestedHeight(layer))
+            {
+                heightPx = Math.Min(CurrentCardHeightPx(_placement.Scale) ?? 0, _placement.MaxCardHeight);
+            }
+            else
+            {
+                double scale = _placement.Scale;
+                int strokePx = (int)CardStrokePx(scale);
 
-            double bodyDip = ((heightPx - (2 * strokePx)) / scale) - footerDip;
-            layer.Root.Height = Math.Max(0, bodyDip);
-            layer.Header?.ShowLine(naturalDip > bodyDip + 0.5);
+                // rounded up and with the stroke in whole pixels, as layout rounding draws it, so the body never
+                // falls a pixel short and scrolls
+                double naturalDip = MeasureLayerHeightDip(layer);
+                double footerDip = MeasureFooterHeightDip();
+                heightPx = (int)Math.Ceiling((naturalDip + footerDip) * scale) + (2 * strokePx);
+                heightPx = Math.Min(heightPx, _placement.MaxCardHeight);
+
+                double bodyDip = ((heightPx - (2 * strokePx)) / scale) - footerDip;
+                layer.Root.Height = Math.Max(0, bodyDip);
+                layer.Header?.ShowLine(naturalDip > bodyDip + 0.5);
+            }
 
             if (animate && _isCardWindow && heightPx != _cardHeightPx)
             {
@@ -1144,6 +1452,13 @@ namespace FluentFlyout
 
             StopCardHeightAnimation();
             SetCardHeight(heightPx);
+        }
+
+        // the card height the root page asks for in px, see CardHeightRequest; null when it is measured
+        private int? CurrentCardHeightPx(double scale)
+        {
+            if (_layers[^1] != _layers[0]) return null;
+            return CardHeightRequest?.Invoke(scale);
         }
 
         private double MeasureLayerHeightDip(PageLayer layer)
@@ -1204,6 +1519,7 @@ namespace FluentFlyout
         // region is lifted meanwhile and the shadow stretched, see SetCardHeight
         private void AnimateCardHeight(int heightPx)
         {
+            _heightFrame = null;
             _heightFromPx = _cardHeightPx;
             _heightToPx = heightPx;
             _heightClock.Restart();
@@ -1215,12 +1531,22 @@ namespace FluentFlyout
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnCardHeightFrame;
         }
 
+        // one step per rendered frame: the interpolated height, or the step of the app and the height it asks for
+        // then; the last one renders the shadow and sets the region again
         private void OnCardHeightFrame(object? sender, object e)
         {
             double t = Math.Min(1.0, _heightClock.Elapsed.TotalMilliseconds / PageTransitionMs);
             double eased = 1.0 - Math.Pow(1.0 - t, 3);
+            var step = _heightFrame;
 
             if (t >= 1.0) StopCardHeightAnimation();
+
+            if (step != null)
+            {
+                step(eased);
+                SetCardHeight(Math.Min(CurrentCardHeightPx(_placement.Scale) ?? _cardHeightPx, _placement.MaxCardHeight));
+                return;
+            }
 
             SetCardHeight(_heightFromPx + (int)Math.Round((_heightToPx - _heightFromPx) * eased));
         }
@@ -1230,6 +1556,7 @@ namespace FluentFlyout
             if (!_isHeightAnimating) return;
 
             _isHeightAnimating = false;
+            _heightFrame = null;
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnCardHeightFrame;
         }
 
@@ -1254,19 +1581,19 @@ namespace FluentFlyout
 
 
         // the side the work area is inset from; an auto hidden taskbar insets nothing and counts as the bottom
-        private static TaskbarEdge TaskbarEdgeOf(RectInt32 work, RectInt32 outer)
+        private static FlyoutEdge TaskbarEdgeOf(RectInt32 work, RectInt32 outer)
         {
-            if (work.Y > outer.Y) return TaskbarEdge.Top;
-            if (work.X > outer.X) return TaskbarEdge.Left;
-            if (work.X + work.Width < outer.X + outer.Width) return TaskbarEdge.Right;
-            return TaskbarEdge.Bottom;
+            if (work.Y > outer.Y) return FlyoutEdge.Top;
+            if (work.X > outer.X) return FlyoutEdge.Left;
+            if (work.X + work.Width < outer.X + outer.Width) return FlyoutEdge.Right;
+            return FlyoutEdge.Bottom;
         }
 
-        private static Vector3 SlideDirectionOf(TaskbarEdge edge) => edge switch
+        private static Vector3 SlideDirectionOf(FlyoutEdge edge) => edge switch
         {
-            TaskbarEdge.Top => new Vector3(0, -1, 0),
-            TaskbarEdge.Left => new Vector3(-1, 0, 0),
-            TaskbarEdge.Right => new Vector3(1, 0, 0),
+            FlyoutEdge.Top => new Vector3(0, -1, 0),
+            FlyoutEdge.Left => new Vector3(-1, 0, 0),
+            FlyoutEdge.Right => new Vector3(1, 0, 0),
             _ => new Vector3(0, 1, 0)
         };
 
@@ -1293,6 +1620,17 @@ namespace FluentFlyout
 
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
+                if (KeepOpenOnDeactivation?.Invoke() == true) return;
+
+                // a flyout of its own hides at once; a group waits for the focus to settle
+                if (_flyouts.Count == 1)
+                {
+                    if (!IsOpen) return;
+                    LastDismissedTicks = Environment.TickCount64;
+                    HideFlyout();
+                    return;
+                }
+
                 ScheduleDismissCheck(DispatcherQueue);
             }
             else
@@ -1386,34 +1724,59 @@ namespace FluentFlyout
             }
         }
 
-        // the Windows flyout acrylic; over a flat backdrop the controller resolves to lerp(backdrop, tint, luminosity),
-        // the native shell flyouts measure as 4 percent backdrop transmission in dark and 9.4 in light
-        // the tint blend carries hue and saturation only, so a gray tint takes the color out of what shows through;
-        // tints are the Fluent acrylic base tones (AcrylicBackgroundFillColorBaseBrush):
+        // --- system acrylic preset (FlyoutMaterial.SystemAcrylic with Windows transparency on) ---
+        // over a flat backdrop the controller resolves to lerp(backdrop, tint, luminosity); the native shell flyouts
+        // measure as 4 percent backdrop transmission in dark and 9.4 in light (their bottom bar, the bare material)
+        //
+        // TintOpacity:
+        // - the tint blend carries hue and saturation only, so a gray tint leaves every gray value alone and only takes
+        //   the color out of what shows through
+        // - set so a flat colored backdrop comes through as saturated as in the native flyouts; a small spot still
+        //   shows brighter there, since their blur is wider and the radius is no controller parameter
+        // - the source names its BlendEffectMode swapped, the tint layer reads as Luminosity there:
+        //   https://github.com/microsoft/microsoft-ui-xaml/blob/6aed8d97fdecfe9b19d70c36bd1dacd9c6add7c1/dev/Materials/Acrylic/AcrylicBrush.cpp
+        //
+        // tints are the Fluent acrylic base tones, AcrylicBackgroundFillColorBaseBrush, not pre-compensated (the
+        // render shift applies once to the finished composite):
         // https://github.com/microsoft/microsoft-ui-xaml/blob/6aed8d97fdecfe9b19d70c36bd1dacd9c6add7c1/dev/Materials/Acrylic/AcrylicBrush_19h1_themeresources.xaml
         private static readonly Windows.UI.Color AcrylicDarkTintColor = Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20);
         private const float AcrylicDarkLuminosity = 0.96f;
-        private const float AcrylicDarkTintOpacity = 0.8f;
+        private const float AcrylicDarkTintOpacity = 0.5f;
 
         private static readonly Windows.UI.Color AcrylicLightTintColor = Windows.UI.Color.FromArgb(255, 0xF3, 0xF3, 0xF3);
         private const float AcrylicLightLuminosity = 0.902f;
-        private const float AcrylicLightTintOpacity = 0.5f;
+        private const float AcrylicLightTintOpacity = 0f;
 
+        // system acrylic: the preset of the theme, its fallback (what shows with Windows transparency off) the preset
+        // tint, the plain window color; custom acrylic: the tint values, the tint as the fallback
         private void UpdateAcrylicProperties()
         {
             if (_acrylicController == null) return;
 
-            bool isLight = IsCurrentThemeLight();
-            var tint = isLight ? AcrylicLightTintColor : AcrylicDarkTintColor;
-            _acrylicController.TintColor = tint;
-            _acrylicController.TintOpacity = isLight ? AcrylicLightTintOpacity : AcrylicDarkTintOpacity;
-            _acrylicController.LuminosityOpacity = isLight ? AcrylicLightLuminosity : AcrylicDarkLuminosity;
-            _acrylicController.FallbackColor = tint;
+            if (_material == FlyoutMaterial.SystemAcrylic)
+            {
+                bool isLight = IsCurrentThemeLight();
+                var tint = isLight ? AcrylicLightTintColor : AcrylicDarkTintColor;
+                _acrylicController.TintColor = tint;
+                _acrylicController.TintOpacity = isLight ? AcrylicLightTintOpacity : AcrylicDarkTintOpacity;
+                _acrylicController.LuminosityOpacity = isLight ? AcrylicLightLuminosity : AcrylicDarkLuminosity;
+                _acrylicController.FallbackColor = tint;
+            }
+            else
+            {
+                _acrylicController.TintColor = _tintColor;
+                _acrylicController.TintOpacity = _tintOpacity;
+                _acrylicController.LuminosityOpacity = _luminosityOpacity;
+                _acrylicController.FallbackColor = _tintColor;
+            }
         }
 
-        // paints the surfaces for the current backdrop:
-        // 1. acrylic; root and footer transparent, the body keeps its translucent lift
-        // 2. Windows transparency off; every surface its own flat opaque color
+        // paints the surfaces for the current backdrop, three exclusive cases in this order:
+        // 1. a backdrop controller is attached; root and footer transparent, the body keeps its translucent lift
+        // 2. Solid, or Custom Acrylic with Windows transparency off; the root takes the tint color, the body the same
+        //    lift
+        // 3. otherwise (Mica or System Acrylic with Windows transparency off); every surface its own flat opaque color,
+        //    no overlay, so each one can be calibrated on its own
         // colors come from the theme dictionary of the window; (the XAML {ThemeResource} is only the first paint, a
         // local value from here outranks it)
         private void UpdateSolidBackground()
@@ -1423,13 +1786,20 @@ namespace FluentFlyout
                 .ThemeDictionaries[isLight ? "Light" : "Default"];
 
             var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            bool onGlass = _acrylicController != null;
+            var bodyOverlay = (Brush)themeDictionary["FlyoutBodyBackground"];
+            bool onGlass = _acrylicController != null || _micaController != null;
 
             if (onGlass)
             {
                 FlyoutRootBorder.Background = transparent;
                 FooterBorder.Background = transparent;
-                BodySurface.Background = (Brush)themeDictionary["FlyoutBodyBackground"];
+                BodySurface.Background = bodyOverlay;
+            }
+            else if (_material is FlyoutMaterial.Solid or FlyoutMaterial.CustomAcrylic)
+            {
+                FlyoutRootBorder.Background = new SolidColorBrush(_tintColor);
+                FooterBorder.Background = transparent;
+                BodySurface.Background = bodyOverlay;
             }
             else
             {
@@ -1444,14 +1814,20 @@ namespace FluentFlyout
             FooterBorder.BorderBrush = (Brush)themeDictionary[
                 onGlass ? "FlyoutFooterSeparatorOnGlassBrush" : "FlyoutFooterSeparatorBrush"];
 
-            // the grain belongs to the acrylic look
-            Grain.Show(onGlass, FlyoutRootBorder.ActualWidth, FlyoutRootBorder.ActualHeight);
+            // the grain belongs to the system acrylic look, so it shows there only (a controller means Windows
+            // transparency is on)
+            Grain.Show(_acrylicController != null && _material == FlyoutMaterial.SystemAcrylic,
+                FlyoutRootBorder.ActualWidth, GrainHeightDip(FlyoutRootBorder.ActualHeight));
+            AnchorGrain(_shadowCardRectPx);
 
             // the shadow opacities follow the theme
             RenderCardShadow();
         }
 
-        // acrylic while Windows transparency is on, the flat surfaces of UpdateSolidBackground otherwise
+        // the backdrop for the material and the Windows transparency state; without transparency no controller,
+        // UpdateSolidBackground paints the flat surfaces instead
+        // Mica only samples the wallpaper and shows next to nothing on a small flyout; System Acrylic is the look of
+        // the Windows flyouts
         private void SetBackdrop()
         {
             DispatcherQueue.EnsureSystemDispatcherQueue();
@@ -1465,9 +1841,12 @@ namespace FluentFlyout
 
             _acrylicController?.Dispose();
             _acrylicController = null;
+            _micaController?.Dispose();
+            _micaController = null;
             this.SystemBackdrop = null;
 
-            if (IsTransparencyEnabled && DesktopAcrylicController.IsSupported())
+            bool isAcrylic = _material is FlyoutMaterial.SystemAcrylic or FlyoutMaterial.CustomAcrylic;
+            if (IsTransparencyEnabled && isAcrylic && DesktopAcrylicController.IsSupported())
             {
                 _acrylicController = new DesktopAcrylicController();
                 // Base is the variant the Windows 11 shell surfaces use:
@@ -1478,10 +1857,16 @@ namespace FluentFlyout
 
                 UpdateAcrylicProperties();
             }
+            else if (IsTransparencyEnabled && _material == FlyoutMaterial.Mica && MicaController.IsSupported())
+            {
+                _micaController = new MicaController();
+                AddBackdropTarget(_micaController);
+                _micaController.SetSystemBackdropConfiguration(_configurationSource);
+            }
 
             // the card window stays transparent under the link material, the window level one only without a
             // controller
-            if (UsesCardWindow || _acrylicController == null)
+            if (UsesCardWindow || (_acrylicController == null && _micaController == null))
             {
                 this.SystemBackdrop = new TransparentTintBackdrop();
             }
@@ -1693,11 +2078,29 @@ namespace FluentFlyout
         private AcrylicGrain? _grain;
         private AcrylicGrain Grain => _grain ??= new AcrylicGrain(FlyoutNoiseHost, FlyoutNoiseOverlay, FlyoutRootBorder);
 
+        // the grain is sized for the tallest card at once, so a height change does not grow a new bitmap on every
+        // frame
         private void FlyoutRootBorder_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (!Grain.IsVisible) return;
 
-            Grain.Ensure(e.NewSize.Width, e.NewSize.Height);
+            Grain.Ensure(e.NewSize.Width, GrainHeightDip(e.NewSize.Height));
+            AnchorGrain(_shadowCardRectPx);
+        }
+
+        private double GrainHeightDip(double cardHeightDip) =>
+            _shadowScale > 0 ? Math.Max(cardHeightDip, _placement.TallestCardHeight / _shadowScale) : cardHeightDip;
+
+        // the grain sits on the fixed card edge, the one a height change never moves, so it stands still while the
+        // card grows; (the bitmap is larger than the card, the rounded card clips it)
+        private void AnchorGrain(RectInt32 card)
+        {
+            if (_shadowScale <= 0 || double.IsNaN(FlyoutNoiseOverlay.Height)) return;
+
+            double top = !_placement.GrowsDown
+                ? ((card.Height - FlyoutNoiseOverlay.Height) / _shadowScale) - (2 * CardBorderDip)
+                : 0;
+            Canvas.SetTop(FlyoutNoiseOverlay, top);
         }
     }
 }
