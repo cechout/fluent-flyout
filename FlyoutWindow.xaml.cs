@@ -484,8 +484,9 @@ namespace FluentFlyout
             // the card slide animates the translation of the window content on its composition visual
             ElementCompositionPreview.SetIsTranslationEnabled(FlyoutWindowRoot, true);
 
-            // escape closes every flyout, as it closes a native one
-            FlyoutWindowRoot.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(FlyoutWindowRoot_KeyDown), true);
+            // escape closes every flyout, as it closes a native one; not the one a control used, such as an open
+            // ComboBox closing its dropdown
+            FlyoutWindowRoot.KeyDown += FlyoutWindowRoot_KeyDown;
 
             RootGrid.Loaded += RootGrid_Loaded;
             FlyoutRootBorder.SizeChanged += FlyoutRootBorder_SizeChanged;
@@ -1409,7 +1410,7 @@ namespace FluentFlyout
 
             Canvas.SetTop(FlyoutShadowImage, 0);
             FlyoutShadowImage.NineGrid = new Thickness(0);
-            FlyoutShadowImage.Height = _windowRect.Height / scale;
+            FlyoutShadowImage.Height = _shadowWindowSizePx.Height;
             RenderCardShadow();
             SetCardWindowRegion(card);
         }
@@ -1562,7 +1563,8 @@ namespace FluentFlyout
 
         // during a height change the last shadow bitmap follows the card edges, a render per frame is too slow; a
         // nine grid keeps the shadow above and below the card with its corners unscaled and stretches only the sides
-        // between (the grid in bitmap pixels, the image in dip)
+        // between (grid and image in bitmap pixels, scaled down by its transform; a grid in pixels on an image in dip
+        // is too large by the scale, and the stretched shadow fades)
         private void StretchCardShadow()
         {
             var rendered = _shadowRenderedFor.Card;
@@ -1576,7 +1578,7 @@ namespace FluentFlyout
             int topDeltaPx = _shadowCardRectPx.Y - rendered.Y;
             int bottomDeltaPx = (_shadowCardRectPx.Y + _shadowCardRectPx.Height) - (rendered.Y + rendered.Height);
             Canvas.SetTop(FlyoutShadowImage, topDeltaPx / scale);
-            FlyoutShadowImage.Height = (_shadowWindowSizePx.Height - topDeltaPx + bottomDeltaPx) / scale;
+            FlyoutShadowImage.Height = _shadowWindowSizePx.Height - topDeltaPx + bottomDeltaPx;
         }
 
 
@@ -2027,9 +2029,10 @@ namespace FluentFlyout
             }
             bitmap.Invalidate();
 
-            // one bitmap pixel per physical pixel
-            FlyoutShadowImage.Width = width / _shadowScale;
-            FlyoutShadowImage.Height = height / _shadowScale;
+            // one bitmap pixel per physical pixel: sized in bitmap pixels, scaled to dip by the transform
+            FlyoutShadowImage.Width = width;
+            FlyoutShadowImage.Height = height;
+            FlyoutShadowImage.RenderTransform = new ScaleTransform { ScaleX = 1.0 / _shadowScale, ScaleY = 1.0 / _shadowScale };
             FlyoutShadowImage.Source = bitmap;
             _shadowRenderedFor = renderFor;
         }
