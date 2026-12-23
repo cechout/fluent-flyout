@@ -24,7 +24,7 @@ using WinUIEx.Messaging;
 using VirtualKey = Windows.System.VirtualKey;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // a flyout at the taskbar:
     // a card with a body and an optional footer, lined up with an anchor on the taskbar (by default the notification

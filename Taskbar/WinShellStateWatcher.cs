@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the shell state watcher:
     // watches for explorer.exe restarts and fullscreen apps;
@@ -16,7 +16,7 @@ namespace FluentFlyout.Taskbar
         // the wait after TaskbarCreated, so explorer.exe can finish its new taskbar windows
         private const int StabilizationDelayMs = 1500;
 
-        private const string MessageWindowClassName = "FluentFlyoutShellStateWatcher";
+        private const string MessageWindowClassName = "FluentTaskbarKitShellStateWatcher";
 
         private IntPtr _messageWindowHwnd;
         private NativeMethods.WndProc? _wndProcDelegate;

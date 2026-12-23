@@ -5,7 +5,7 @@ using Interop.UIAutomationClient;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar UIA probe:
     // cross-process UIA lookups for taskbar parts without a window handle (the frame, the tray, the widgets button),

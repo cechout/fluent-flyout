@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar P/Invoke surface:
     // user32, shell32 and kernel32 declarations, no logic; WinTaskbarService turns them into WinTaskbarInfo

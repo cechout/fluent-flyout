@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar service:
     // finds every taskbar (Shell_TrayWnd, one Shell_SecondaryTrayWnd per extra monitor) and polls their geometry

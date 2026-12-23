@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar tray tracker:
     // where the notification area of a taskbar starts and where its task buttons lie, so the widget never covers a

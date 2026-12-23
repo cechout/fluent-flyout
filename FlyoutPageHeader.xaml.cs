@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // the header of a page below the root: back button and title
     public sealed partial class FlyoutPageHeader : UserControl

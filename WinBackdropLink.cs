@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using WinRT;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // the backdrop link:
     // a ContentExternalBackdropLink, a system backdrop target that lives in a visual instead of filling the whole

@@ -2,7 +2,7 @@ using System;
 using Microsoft.UI.Xaml;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // a page the flyout drills into, like a page of the Windows quick settings: a header with the back button and
     // the title, the content below it; FlyoutWindow.Navigate shows it

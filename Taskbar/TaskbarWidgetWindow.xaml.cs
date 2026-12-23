@@ -18,7 +18,7 @@ using WinUIEx;
 using WinUIEx.Messaging;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar widget:
     // a child of Shell_TrayWnd (WS_CHILD via SetParent) rather than a window floating above it, so there is no z-order

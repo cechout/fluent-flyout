@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // one active display
     public record WinDisplayMonitor(

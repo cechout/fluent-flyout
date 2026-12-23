@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // what an app puts into its taskbar widget, and what the widget asks of it:
     // - the content of every widget window, its length along the taskbar and the button padding around it
