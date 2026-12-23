@@ -1,9 +1,11 @@
 # Fluent Flyout Development Guidelines
 
-A WinUI 3 class library: the tray flyout of Fluent Sensors, shared with the other apps that use it. Each consumes it as
-a git submodule with a project reference, so this repository is usually edited from inside one of them.
+A WinUI 3 class library: the tray flyout and the taskbar widget of Fluent Sensors, shared with the other apps that use
+them. Each consumes it as a git submodule with a project reference, so this repository is usually edited from inside
+one of them.
 
-- The look and every metric come from the Fluent Sensors taskbar flyout, measured there against the Windows flyouts.
+- The look and every metric come from the Fluent Sensors taskbar flyout and taskbar widget, measured there against
+  the Windows flyouts and taskbar buttons.
   A change here reaches every app that uses it: check it in each before pushing.
 - Keep it a shell. Content, settings and app state stay in the apps; the library takes values (`Theme`,
   `BackButtonName`, `IconPath`) instead of reading app settings.

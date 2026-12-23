@@ -22,4 +22,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.2.1" />
     <PackageReference Include="WinUIEx" Version="2.9.2" />
   </ItemGroup>
+
+  <!--
+    UI Automation for WinTaskbarUiaProbe: the tlbimp interop of the UIAutomationClient typelib as a package, so a
+    plain dotnet build works (a COMReference needs the .NET Framework msbuild.exe, MSB4803)
+  -->
+  <ItemGroup>
+    <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+  </ItemGroup>
 </Project>

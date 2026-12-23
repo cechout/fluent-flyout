@@ -5,8 +5,8 @@ that slides out from under the taskbar like the Windows quick settings, with the
 shadow and light dismiss. Its body can drill into pages with a back button, the way the quick settings open the
 Bluetooth or Wi-Fi page.
 
-It is shared by the apps that use it as a git submodule with a project reference, so a change made in one app is
-pulled into the other instead of being copied.
+The taskbar widget of Fluent Sensors comes with it (below). Both are shared by the apps that use them as a git
+submodule with a project reference, so a change made in one app is pulled into the other instead of being copied.
 
 ## Use
 
@@ -40,6 +40,31 @@ card itself or picks the material sets:
   `AnimateHeight` to grow it frame by frame inside the still window, and `PlacementChanged` to follow the height cap
 - `Material`, `TintColor`, `TintOpacity`, `LuminosityOpacity`: system acrylic, custom acrylic, Mica or solid
 - `SlideDistanceScale`, `KeepOpenOnDeactivation`, `FollowsTransparency`, and the `Opening` and `Closing` events
+
+## Taskbar widget
+
+`FluentFlyout.Taskbar` puts a button of the app into the Windows taskbar, the way Fluent Sensors shows its graphs
+there: a child window of the taskbar that looks and animates like the taskbar buttons, can be dragged along it or sit
+before the notification area, follows the taskbar to every edge, monitor and Explorer restart, and repeats itself on
+further monitors.
+
+The app implements `ITaskbarWidgetContent`: the content of each window, its length along the taskbar, the padding
+around it, the placement settings, the saved drag offsets, and the hooks for a click, an embedded widget, a rebuild
+and a release.
+
+```csharp
+var widget = new TaskbarWidgetHost(new MyTaskbarContent());
+widget.Show();
+
+// the content got longer or shorter
+widget.Relayout();
+```
+
+`TaskbarWidgetHost.Lead` is the window on the first chosen taskbar; pass it to a `FlyoutWindow` as its anchor.
+`Recreate` rebuilds the windows after a Windows theme or transparency change, `ContainsScreenPoint` and
+`IsCursorOnWidget` let a flyout leave a click on the widget to its toggle. The taskbar types under it
+(`WinTaskbarService`, `WinTaskbarInfo`, `WinDisplayMonitors`, `WinHotkeyService`, `WinShellStateWatcher`) are public
+too.
 
 ## Requirements
 
