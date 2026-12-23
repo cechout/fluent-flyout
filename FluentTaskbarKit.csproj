@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
-    <RootNamespace>FluentFlyout</RootNamespace>
-    <AssemblyName>FluentFlyout</AssemblyName>
+    <RootNamespace>FluentTaskbarKit</RootNamespace>
+    <AssemblyName>FluentTaskbarKit</AssemblyName>
     <!-- the platforms of the apps that use it; the target follows the platform of the build -->
     <Platforms>x86;x64;ARM64</Platforms>
     <UseWinUI>true</UseWinUI>

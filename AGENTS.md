@@ -1,4 +1,4 @@
-# Fluent Flyout Development Guidelines
+# Fluent Taskbar Kit Development Guidelines
 
 A WinUI 3 class library: the tray flyout and the taskbar widget of Fluent Sensors, shared with the other apps that use
 them. Each consumes it as a git submodule with a project reference, so this repository is usually edited from inside
@@ -18,7 +18,7 @@ one of them.
 ## Build
 
 ```powershell
-dotnet build FluentFlyout.csproj -c Release -p:Platform=x64
+dotnet build FluentTaskbarKit.csproj -c Release -p:Platform=x64
 ```
 
 The output path carries no runtime identifier, so the NoBuild publish of an app finds the dll.

@@ -4,7 +4,7 @@ using System.Linq;
 using Microsoft.UI.Dispatching;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar widget of an app:
     // the lead window on the first chosen taskbar, a follower on each other one, and the windows kept hidden for reuse;

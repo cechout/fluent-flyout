@@ -1,7 +1,7 @@
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar widget placement:
     // the screen rect of the widget from the taskbar geometry

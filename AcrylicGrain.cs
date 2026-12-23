@@ -6,7 +6,7 @@ using System;
 using System.Runtime.InteropServices.WindowsRuntime;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // the acrylic grain of one window:
     // a canvas host with one rectangle, under every surface fill; every flyout owns one

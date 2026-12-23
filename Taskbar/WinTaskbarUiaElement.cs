@@ -1,7 +1,7 @@
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // one UIA element of a taskbar
     public record WinTaskbarUiaElement(

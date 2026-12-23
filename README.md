@@ -1,23 +1,28 @@
-# Fluent Flyout
+# Fluent Taskbar Kit
 
-The tray flyout of [Fluent Sensors](https://github.com/cechout/fluent-sensors) as a WinUI 3 class library: a card
-that slides out from under the taskbar like the Windows quick settings, with the acrylic of the Windows flyouts, their
-shadow and light dismiss. Its body can drill into pages with a back button, the way the quick settings open the
-Bluetooth or Wi-Fi page.
+The two surfaces [Fluent Sensors](https://github.com/cechout/fluent-sensors) puts at the Windows taskbar, as a WinUI 3
+class library:
 
-The taskbar widget of Fluent Sensors comes with it (below). Both are shared by the apps that use them as a git
-submodule with a project reference, so a change made in one app is pulled into the other instead of being copied.
+- **The flyout:** a card that slides out from under the taskbar like the Windows quick settings, with the acrylic of
+  the Windows flyouts, their shadow and light dismiss. Its body can drill into pages with a back button, the way the
+  quick settings open the Bluetooth or Wi-Fi page.
+- **The taskbar widget:** a button of the app inside the Windows taskbar, with any content.
+
+Both are shared by the apps that use them as a git submodule with a project reference, so a change made in one app is
+pulled into the other instead of being copied.
 
 ## Use
 
 ```xml
-<ProjectReference Include="..\FluentFlyout\FluentFlyout.csproj" />
+<ProjectReference Include="..\FluentTaskbarKit\FluentTaskbarKit.csproj" />
 ```
+
+## Flyout
 
 Merge the resources into `App.xaml` for the bar buttons of a footer:
 
 ```xml
-<ResourceDictionary Source="ms-appx:///FluentFlyout/FlyoutResources.xaml" />
+<ResourceDictionary Source="ms-appx:///FluentTaskbarKit/FlyoutResources.xaml" />
 ```
 
 ```csharp
@@ -43,7 +48,7 @@ card itself or picks the material sets:
 
 ## Taskbar widget
 
-`FluentFlyout.Taskbar` puts a button of the app into the Windows taskbar, the way Fluent Sensors shows its graphs
+`FluentTaskbarKit.Taskbar` puts a button of the app into the Windows taskbar, the way Fluent Sensors shows its graphs
 there: a child window of the taskbar that looks and animates like the taskbar buttons, can be dragged along it or sit
 before the notification area, follows the taskbar to every edge, monitor and Explorer restart, and repeats itself on
 further monitors.

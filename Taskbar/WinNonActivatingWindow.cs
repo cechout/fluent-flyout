@@ -2,7 +2,7 @@ using System;
 using WinUIEx.Messaging;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the non-activating window:
     // clickable without taking activation or focus, for TaskbarWidgetWindow; WS_EX_NOACTIVATE alone still

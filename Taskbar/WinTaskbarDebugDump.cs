@@ -3,7 +3,7 @@ using Interop.UIAutomationClient;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar dump:
     // a developer tool for the taskbar detection

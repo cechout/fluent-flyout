@@ -2,7 +2,7 @@ using System;
 using Windows.Graphics;
 
 
-namespace FluentFlyout
+namespace FluentTaskbarKit
 {
     // the screen edge a taskbar sits on; the card slides out from behind it
     public enum FlyoutEdge { Bottom, Top, Left, Right }

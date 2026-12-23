@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using Windows.System;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the global hotkey:
     // one system wide shortcut through RegisterHotKey, received on a message-only window like WinShellStateWatcher;
@@ -20,7 +20,7 @@ namespace FluentFlyout.Taskbar
         public const uint ModShift = 0x4;
         public const uint ModWin = 0x8;
 
-        private const string MessageWindowClassName = "FluentFlyoutHotkey";
+        private const string MessageWindowClassName = "FluentTaskbarKitHotkey";
         private const int HotkeyId = 1;
         private const int ProbeHotkeyId = 2; // IsAvailable
 

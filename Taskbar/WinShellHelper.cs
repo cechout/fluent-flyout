@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the shell helper:
     // on Windows 11 Shell_TrayWnd hosts XAML Islands (Widgets among them); with Widgets not initialized since boot it

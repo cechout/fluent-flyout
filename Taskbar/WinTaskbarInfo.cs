@@ -2,7 +2,7 @@ using System;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     public enum ScreenEdge
     {

@@ -1,4 +1,4 @@
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar end the widget anchors to
     public enum TaskbarAnchor

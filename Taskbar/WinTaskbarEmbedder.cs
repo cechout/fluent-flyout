@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using Windows.Graphics;
 
 
-namespace FluentFlyout.Taskbar
+namespace FluentTaskbarKit.Taskbar
 {
     // the taskbar embedder:
     // makes a window a child of Shell_TrayWnd, inside the taskbar; a topmost WS_EX_NOACTIVATE window never activates,
